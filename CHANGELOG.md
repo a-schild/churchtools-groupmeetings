@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-28)
+### Upgrading from 1.0.0
+- Before the update, check the feedback fields of your meetings, including past ones. All filled-in fields become public.
+- Unpack `churchtools-groupmeetings-1.1.0.zip` and copy your `config.php` into its `src` folder.
+- If you keep the old `cache` folder, delete the files in it. Otherwise the new fields appear only when the cache expires.
+
 ### Added
 - Releases get a zip file with product name and version, including all dependencies, so servers need no Composer.
 
