@@ -1,5 +1,6 @@
 /nbproject/private/
 /src/config.php
 /vendor
+/cache
 /src/cache/kuwDaten
 /src/cache/kuwgroups

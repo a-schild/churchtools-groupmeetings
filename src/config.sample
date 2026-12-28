@@ -1,8 +1,8 @@
 <?php
 return array(
-    'serverURL' => 'your.church.tools',
+    'serverURL' => 'https://your.church.tools',
     // For which group type do you wish to generate
-	'groupType' => 15
+	'groupType' => 15,
     //
     // For login choose either user+pw login
     // or the token based login
@@ -14,14 +14,19 @@ return array(
     // 'loginPassword' => '<your-user-login-password>',
     // 
     // For tokin login just fill in the token below (Recommended)
-	// The user needs to be memeber of the groups, or superadmind
-	// Otherwise you don't see the group meetings
+	// The user needs to be member of the groups, otherwise you don't see the group meetings.
+	// Use a separate user with read access to these groups only, not a super admin.
 	//
     'loginToken' => 'your-api-key',
+    // Credentials are removed from the logs. Log files are written to
+    // vendor/5pm-hdh/churchtools-api/, which must not be reachable from the web
     'loggingToFileEnabled' => false,
     'loggingToConsoleEnabled' => false,
     'loggingLevelDebug' => false,
     // How long entries are cached in seconds, before they are fetched from CT again
     // Default 1 hour
-    'cacheLifeTime' => 3600
+    'cacheLifeTime' => 3600,
+    // Folder for the cache, must be writable and outside of the web root
+    // Default is the cache folder next to src
+    // 'cacheDir' => '/var/cache/groupmeetings',
 );

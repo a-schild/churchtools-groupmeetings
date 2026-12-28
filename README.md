@@ -9,13 +9,29 @@ Currently there is no config to change this
 
 ## How to install
 - git clone https://github.com/a-schild/churchtools-groupmeetings.git
-- run composer install
+- run composer install --no-dev
 - copy the src/config.sample to src/config.php and put in your values
 - chown www-data:www-data * -R
 
-- The application does store a cache in the src/cache subfolder.
+- Only make the src folder reachable from the web, for example as an alias for /groupmeetings.
+  The vendor, cache and .git folders must not be reachable.
+
+- The application does store a cache in the cache folder next to src.
   If the folder does not exist, it is created (Which means it must have write access in that location)
+  Use cacheDir in config.php to store it somewhere else.
   
 ## Usage
 - Just call https://yourserver/groupmeetings/index.php for the HTML page
 - If you wish to get the ics feed/file, use index.php?format=ics instead
+
+If ChurchTools can't be reached, both return HTTP status 503 and the next attempt is made after one minute.
+The reason is written to the PHP error log.
+
+## Privacy
+The page and the ics feed need no login. Group names and meeting times are visible to everybody who knows the URL.
+
+## Tests
+- php tests/run.php (needs the curl, mbstring and openssl PHP extensions)
+
+## Changes
+See [CHANGELOG.md](CHANGELOG.md), including the notes for upgrading an existing installation.

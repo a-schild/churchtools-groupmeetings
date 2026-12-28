@@ -5,15 +5,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use CTApi\CTConfig;
 use CTApi\CTLog;
-use CTApi\Models\GroupRole;
-use CTApi\Models\GroupSettings;
-use CTApi\Models\Groups\Group;
 use CTApi\Models\Groups\Group\GroupRequest;
-use CTApi\Models\GroupMeeting;
-use CTApi\Models\GroupMeetingMember;
-use League\Flysystem\Adapter\Local;
-use League\Flysystem\Filesystem;
-use Cache\Adapter\Filesystem\FilesystemCachePool;
 use Jsvrcek\ICS\Model\Calendar;
 use Jsvrcek\ICS\Model\CalendarEvent;
 use Jsvrcek\ICS\Model\Description\Location;
@@ -21,74 +13,43 @@ use Jsvrcek\ICS\Utility\Formatter;
 use Jsvrcek\ICS\CalendarStream;
 use Jsvrcek\ICS\CalendarExport;
 
-require_once 'KUWDaten.php';
+require_once __DIR__ . '/KUWDaten.php';
+require_once __DIR__ . '/EntryCache.php';
+require_once __DIR__ . '/functions.php';
 
-$cacheLocation = sys_get_temp_dir() . '/kuwdaten/';
-
-$filesystemAdapter = new Local($cacheLocation);
-$filesystem = new Filesystem($filesystemAdapter);
-
-if (!file_exists($cacheLocation)) {
-    mkdir($cacheLocation);
-}
-$cachePool = new FilesystemCachePool($filesystem);
-$cacheKeyCalEntries = "kuwDaten";
-$cacheKeyGroups = "kuwgroups";
-$calendareEntries = array();
-$visibleGroups = null;
-$hasError = false;
+// After a failed load, wait this many seconds before asking ChurchTools again
+const FAILURE_RETRY_SECONDS = 60;
 
 $configs = include('config.php');
-if ($configs["loggingToFileEnabled"]) {
-    CTLog::enableFileLog(); // enable logfile
-}
-if ($configs["loggingToConsoleEnabled"]) {
-    CTLog::enableConsoleLog();
-    if ($configs["loggingLevelDebug"]) {
-        CTLog::setConsoleLogLevelDebug();
-    }
-}
+configureLogging($configs);
 
-if ($cachePool->hasItem($cacheKeyCalEntries) && $cachePool->hasItem($cacheKeyGroups)) {
-    CTLog::getLog()->info("Loading data from existing cache at ". $cacheLocation);
-    $calendareEntries = $cachePool->get($cacheKeyCalEntries);
-    $selectedGroups = $cachePool->get($cacheKeyGroups);
+$cache = new EntryCache($configs["cacheDir"] ?? __DIR__ . '/../cache');
+$calendareEntries = array();
+$hasError = false;
+
+$cachedEntries = $cache->get("entries");
+if ($cachedEntries !== null) {
+    CTLog::getLog()->info("Loading data from existing cache");
+    foreach ($cachedEntries as $calName => $calEntries) {
+        $calendareEntries[$calName] = array_map([KUWDaten::class, 'fromArray'], $calEntries);
+    }
+} elseif ($cache->get("failure") !== null) {
+    $hasError = true;
 } else {
-    CTLog::getLog()->info("Loading data from church tool server, not found cached data at ".$cacheLocation);
+    CTLog::getLog()->info("Loading data from church tool server, no cached data found");
     set_time_limit(60); // Allow more time to retrieve entries
-    session_start();
-    $serverURL = $configs["serverURL"];
-    if (array_key_exists("loginToken", $configs)) {
-        $loginToken = $configs["loginToken"];
-    } else {
-        $loginUser = $configs["loginUser"];
-        $loginPassword = $configs["loginPassword"];
-    }
-
     $groupType = $configs["groupType"]; // 5 = KUW
-    $showLeader = 0;
 
-    $errorMessage = null;
     try {
-        CTConfig::setApiUrl($serverURL);
-        if (isset($loginToken)) {
-            // CTConfig::setApiKey($loginToken);
-            if (!CTConfig::authWithLoginToken($loginToken)) {
-                echo "Token login failed";
-                CTLog::getLog()->error("Token login failed!");
-                die;
-            } else {
-                CTLog::getLog()->debug("Token login ok");
-            }
+        CTConfig::setApiUrl($configs["serverURL"]);
+        // Both calls throw an exception when the login fails
+        if (array_key_exists("loginToken", $configs)) {
+            CTConfig::authWithLoginToken($configs["loginToken"]);
         } else {
-            CTConfig::authWithCredentials(
-                $loginUser,
-                $loginPassword);
+            CTConfig::authWithCredentials($configs["loginUser"], $configs["loginPassword"]);
         }
-        //$api = \ChurchTools\Api\RestApi::createWithLoginIdToken($serverURL, $loginID, $loginToken);
-        //$personMasterData= $api->getPersonMasterData();
+        CTLog::getLog()->debug("Login ok");
         $selectedGroups = GroupRequest::where("group_type_ids", [$groupType])->get();
-        $_SESSION["selectedGroups"] = $selectedGroups;
         $sDate = new \DateTime('now');
         $sDate->sub(new \DateInterval('P1Y'));
         $fromDate= $sDate->format('Y-m-d');
@@ -132,7 +93,6 @@ if ($cachePool->hasItem($cacheKeyCalEntries) && $cachePool->hasItem($cacheKeyGro
                 } else {
                     CTLog::getLog()->debug("No parent groups for [" . $group->getName() . "] id [" . $group->getId() . "]");
                 }
-                //var_dump($meetings);
                 if ($meetings != null && sizeof($meetings) > 0) {
                     usort($meetings,
                         function ($a, $b) {
@@ -145,10 +105,11 @@ if ($cachePool->hasItem($cacheKeyCalEntries) && $cachePool->hasItem($cacheKeyGro
                         $remainingResults = [];
                         $untilTime = null;
                         $ort = null;
-                        if ($pollResult != null) {
+                        // churchtools-api 2.1 does not deliver poll results as a list
+                        if (is_array($pollResult)) {
                             foreach ($pollResult as $result) {
-                                $v = $result["value"];
-                                if ($v != null && $v != "") {
+                                $v = pollValueToString($result["value"] ?? null);
+                                if ($v != "") {
                                     if ($result["label"] == "Bis" || $result["label"] == "Dauer") {
                                         $untilTime = $v;
                                     } elseif ($result["label"] == "Ort?" || $result["label"] == "Ort") {
@@ -164,32 +125,17 @@ if ($cachePool->hasItem($cacheKeyCalEntries) && $cachePool->hasItem($cacheKeyGro
                         $kuwEntry = new KUWDaten();
                         $kuwEntry->setClassTitle($calendarTitle);
                         $kuwEntry->setUID($meeting->getID() . "." . $meeting->getGroupID());
-                        $kuwEntry->setIsCanceled($meeting->getIsCanceled());
+                        $kuwEntry->setIsCanceled((bool) $meeting->getIsCanceled());
                         $kuwEntry->setStartDate(new DateTime($meeting->getDateFrom(), new DateTimeZone("UTC")));
                         if ($untilTime != null) {
-                            $kuwEntry->setEndTime(new DateTime($untilTime, new DateTimeZone("UTC")));
+                            $kuwEntry->setEndTime($untilTime);
                         }
-                        $isFirst = true;
-                        if ($pollResult != null) {
-
-                            $addRemarks = "";
-                            foreach ($remainingResults as $key => $result) {
-                                if ($result != null && $result != "") {
-                                    if ($isFirst) {
-                                        $isFirst = false;
-                                    } else {
-                                        $addRemarks .= "<br>";
-                                    }
-                                    if ($key == "Kommentar") {
-                                        $addRemarks .= $result;
-                                    } else {
-                                        $addRemarks .= $key . ": " . $result;
-                                    }
-                                }
-                            }
-                            if ($addRemarks != "") {
-                                $kuwEntry->setRemarks($addRemarks);
-                            }
+                        $remarkLines = [];
+                        foreach ($remainingResults as $key => $result) {
+                            $remarkLines[] = $key == "Kommentar" ? $result : $key . ": " . $result;
+                        }
+                        if ($remarkLines) {
+                            $kuwEntry->setRemarks(implode("\n", $remarkLines));
                         }
                         if ($ort != null) {
                             $kuwEntry->setLocation($ort);
@@ -202,15 +148,30 @@ if ($cachePool->hasItem($cacheKeyCalEntries) && $cachePool->hasItem($cacheKeyGro
                 }
             }
         }
-        $cachePool->set($cacheKeyCalEntries, $calendareEntries, $configs["cacheLifeTime"]);
-        $cachePool->set($cacheKeyGroups, $visibleGroups, $configs["cacheLifeTime"]);
-    } catch (Exception $e) {
-        $errorMessage = $e->getMessage();
+        $cacheData = array_map(
+            fn($calEntries) => array_map(fn($entry) => $entry->toArray(), $calEntries),
+            $calendareEntries
+        );
+        if (!$cache->set("entries", $cacheData, (int) ($configs["cacheLifeTime"] ?? 3600))) {
+            error_log("groupmeetings: cache folder is not writable, every request loads from ChurchTools");
+        }
+    } catch (Throwable $e) {
+        // Details go to the server log only, never to the visitor
+        error_log("groupmeetings: loading from ChurchTools failed: " . get_class($e) . ": " . $e->getMessage());
+        $cache->set("failure", [], FAILURE_RETRY_SECONDS);
         $hasError = true;
-        session_destroy();
     }
 }
-if (!$hasError && isset($_REQUEST["format"]) && $_REQUEST["format"] == "ics") {
+
+$isIcs = ($_REQUEST["format"] ?? "") === "ics";
+if ($hasError) {
+    http_response_code(503);
+    header("Retry-After: " . FAILURE_RETRY_SECONDS);
+}
+if ($hasError && $isIcs) {
+    header("Content-Type: text/plain; charset=utf-8");
+    echo "Die Termine sind im Moment nicht verfügbar.";
+} elseif ($isIcs) {
     //setup calendar
     $calendar = new Calendar();
     $tzDate = new DateTimeZone('Europe/Zurich');
@@ -307,12 +268,8 @@ if (!$hasError && isset($_REQUEST["format"]) && $_REQUEST["format"] == "ics") {
                     <div class="col-4  text-right"><a class="pastbutton" onclick="togglePast(); return false;">Vergangene Termine Anzeigen</a></div>
                 </div>
     <?php if ($hasError) { ?>
-                    <h2>Login fehlgeschlagen</h2>
                     <div class="alert alert-danger" role="alert">
-                        Error in login: <?= $errorMessage ?>
-                    </div>
-                    <div>
-                        <a href="index.php" class="btn btn-primary">Zum Login</a>
+                        Die Termine sind im Moment nicht verfügbar. Bitte versuchen Sie es später noch einmal.
                     </div>
     <?php
     } else {
@@ -320,20 +277,20 @@ if (!$hasError && isset($_REQUEST["format"]) && $_REQUEST["format"] == "ics") {
             $isFirst = true;
 
             ?>
-                        <h2 class="group-title"><?= $calName ?></h2>
+                        <h2 class="group-title"><?= h((string) $calName) ?></h2>
             <?php foreach ($calEntries as $meeting) {
                 $isPast = $now > $meeting->getStartDate();
 				$meeting->getStartDate()->setTimezone($tzDate);
                 ?>
                             <div class="row <?= $isPast ? "ispast" : "" ?>">
                 <?php if ($meeting->isCanceled()) { ?><strike><?php } ?>
-                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndTime() != null ? "- " . $meeting->getEndTime() . " " : "") ?>
+                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndTime() != null ? "- " . h($meeting->getEndTime()) . " " : "") ?>
                 <?php if ($meeting->isCanceled()) { ?></strike><br />Treffen wurde abgesagt</span><?php } ?>
                             </div>
                             <div class="col-8">
                 <?php
                 if ($meeting->getRemarks() != "") {
-                    echo $meeting->getRemarks();
+                    echo nl2br(h($meeting->getRemarks()));
                     $isFirst = false;
                 }
                 if ($meeting->getLocation() != null) {
@@ -343,7 +300,7 @@ if (!$hasError && isset($_REQUEST["format"]) && $_REQUEST["format"] == "ics") {
                         echo "<br>";
                     };
 
-                    ?>Ort: <?= $meeting->getLocation() ?><?php } ?>
+                    ?>Ort: <?= h($meeting->getLocation()) ?><?php } ?>
                 <?php if ($meeting->isCanceled()) { ?></strike><?php } ?>
                             </div>
                         </div>

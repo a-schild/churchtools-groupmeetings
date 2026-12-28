@@ -44,15 +44,11 @@ class KUWDaten {
     
     public function getEndDateTime(): ?\DateTime
     {
-        if ($this->endTime != null && $this->endTime != "")
+        // Free text like "2 Std" has no usable end time
+        if (preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', (string) $this->endTime, $matches))
         {
             $retVal= clone $this->getStartDate();
-            $etValue= $this->endTime;
-            if (strlen($etValue) == 5)
-            {
-                $retVal->setTime(substr($etValue, 0, 2), substr($etValue, 3,2));
-            }
-            
+            $retVal->setTime((int) $matches[1], (int) $matches[2]);
             return $retVal;
         }
         else
@@ -129,5 +125,36 @@ class KUWDaten {
     public function getUID() : string
     {
         return $this->uid;
+    }
+
+    /** Plain data for the cache */
+    public function toArray(): array
+    {
+        return [
+            'uid' => $this->uid,
+            'startDate' => $this->startDate->format(\DateTime::ATOM),
+            'endTime' => $this->endTime,
+            'classTitle' => $this->classTitle,
+            'title' => $this->title,
+            'location' => $this->location,
+            'remarks' => $this->remarks,
+            'isCanceled' => $this->isCanceled,
+            'isEntryFromParents' => $this->isEntryFromParents,
+        ];
+    }
+
+    public static function fromArray(array $data): KUWDaten
+    {
+        $entry= new KUWDaten();
+        $entry->uid= $data['uid'];
+        $entry->startDate= new \DateTime($data['startDate']);
+        $entry->endTime= $data['endTime'];
+        $entry->classTitle= $data['classTitle'];
+        $entry->title= $data['title'];
+        $entry->location= $data['location'];
+        $entry->remarks= $data['remarks'];
+        $entry->isCanceled= $data['isCanceled'];
+        $entry->isEntryFromParents= $data['isEntryFromParents'];
+        return $entry;
     }
 }
