@@ -354,6 +354,19 @@ test('groups with shared parents need few calls and show all meetings', function
     same($calls, array_values(array_unique($calls)));
 });
 
+test('every call names this app and its version', function () use ($url, $requestLog) {
+    @unlink("$requestLog.agents");
+    runIndex(makeApp(['serverURL' => $url, 'groupType' => 20]));
+    $agents = array_map('trim', file("$requestLog.agents"));
+    same(18, count($agents));
+    same(['churchtools-groupmeetings/' . APP_VERSION . ' (5pm-hdh/churchtools-api)'], array_values(array_unique($agents)));
+});
+
+test('version matches the changelog', function () {
+    preg_match('/^## (\d+\.\d+\.\d+)/m', file_get_contents(dirname(__DIR__) . '/CHANGELOG.md'), $match);
+    same($match[1], APP_VERSION);
+});
+
 test('older servers without hierarchy call and startDate still work', function () use ($url) {
     [$html, $status] = runIndex(makeApp(['serverURL' => $url, 'groupType' => 21]));
     same(200, $status);

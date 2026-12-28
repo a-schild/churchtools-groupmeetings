@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (not yet released)
+### Changed
+- ChurchTools calls now name this app and its version in the User-Agent, for example `churchtools-groupmeetings/1.1.1`.
+  Before, only the library used was visible there.
+
 ## 1.1.0 (2026-12-28)
 ### Upgrading from 1.0.0
 - Before the update, check the feedback fields of your meetings, including past ones. All filled-in fields become public.
