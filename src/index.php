@@ -79,40 +79,33 @@ if ($cachedEntries !== null) {
                 if ($meetings) {
                     usort($meetings,
                         function ($a, $b) {
-                            return strtotime($a->getDateFrom()) - strtotime($b->getDateFrom());
+                            return strtotime($a["startDate"]) - strtotime($b["startDate"]);
                         });
                     $myCalendar = array();
                     $calendarTitle = $group->getName();
                     foreach ($meetings as $meeting) {
-                        $pollResult = $meeting->getPollResult();
                         $remainingResults = [];
                         $untilTime = null;
                         $ort = null;
-                        // churchtools-api 2.1 does not deliver poll results as a list
-                        if (is_array($pollResult)) {
-                            foreach ($pollResult as $result) {
-                                $v = pollValueToString($result["value"] ?? null);
-                                if ($v != "") {
-                                    if ($result["label"] == "Bis" || $result["label"] == "Dauer") {
-                                        $untilTime = $v;
-                                    } elseif ($result["label"] == "Ort?" || $result["label"] == "Ort") {
-                                        $ort = $v;
-                                    } elseif ($result["label"] == "Anderer Ort") {
-                                        $ort = $v;
-                                    } else {
-                                        $remainingResults[$result["label"]] = $v;
-                                    }
+                        $pollResult = $meeting["pollResult"] ?? null;
+                        foreach (is_array($pollResult) ? $pollResult : [] as $result) {
+                            $label = $result["label"] ?? "";
+                            $v = pollValueToString($result["value"] ?? null);
+                            if ($v != "") {
+                                if ($label == "Bis" || $label == "Dauer") {
+                                    $untilTime = $v;
+                                } elseif ($label == "Ort?" || $label == "Ort" || $label == "Anderer Ort") {
+                                    $ort = $v;
+                                } else {
+                                    $remainingResults[$label] = $v;
                                 }
                             }
                         }
                         $kuwEntry = new KUWDaten();
                         $kuwEntry->setClassTitle($calendarTitle);
-                        $kuwEntry->setUID($meeting->getID() . "." . $meeting->getGroupID());
-                        $kuwEntry->setIsCanceled((bool) $meeting->getIsCanceled());
-                        $kuwEntry->setStartDate(new DateTime($meeting->getDateFrom(), new DateTimeZone("UTC")));
-                        if ($meeting->getDateTo() != null) {
-                            $kuwEntry->setEndDateTime(new DateTime($meeting->getDateTo(), new DateTimeZone("UTC")));
-                        }
+                        $kuwEntry->setUID($meeting["id"] . "." . $meeting["groupId"]);
+                        $kuwEntry->setIsCanceled((bool) ($meeting["isCanceled"] ?? false));
+                        $kuwEntry->setStartDate(new DateTime($meeting["startDate"], new DateTimeZone("UTC")));
                         if ($untilTime != null) {
                             $kuwEntry->setEndTime($untilTime);
                         }
@@ -199,16 +192,14 @@ if ($hasError && $isIcs) {
                     $eventobj->setSummary($meeting->getEndTime() ? $calSummary . " : " . $meeting->getEndTime() : $calSummary);
                 }
 
+                $description = (string) $meeting->getRemarks();
                 if ($meeting->getLocation() != null && $meeting->getLocation() != "") {
                     $evLocation = new Location();
                     $evLocation->setName($meeting->getLocation());
                     $eventobj->addLocation($evLocation);
-                    // Add description
-                    $eventobj->setDescription($meeting->getRemarks() . "\nOrt: " . $meeting->getLocation());
-                } else {
-                    // Add description
-                    $eventobj->setDescription($meeting->getRemarks());
+                    $description .= ($description != "" ? "\n" : "") . "Ort: " . $meeting->getLocation();
                 }
+                $eventobj->setDescription($description);
                 $calendar->addEvent($eventobj);
             }
         }
@@ -271,7 +262,7 @@ if ($hasError && $isIcs) {
                 ?>
                             <div class="row <?= $isPast ? "ispast" : "" ?>">
                 <?php if ($meeting->isCanceled()) { ?><strike><?php } ?>
-                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndLabel() != null ? "- " . h($meeting->getEndLabel()) . " " : "") ?>
+                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndTime() != null ? "- " . h($meeting->getEndTime()) . " " : "") ?>
                 <?php if ($meeting->isCanceled()) { ?></strike><br />Treffen wurde abgesagt</span><?php } ?>
                             </div>
                             <div class="col-8">

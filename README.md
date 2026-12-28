@@ -33,7 +33,8 @@ If ChurchTools can't be reached, both return HTTP status 503 and the next attemp
 The reason is written to the PHP error log.
 
 ## Privacy
-The page and the ics feed need no login. Group names and meeting times are visible to everybody who knows the URL.
+The page and the ics feed need no login. Group names, meeting times and all feedback fields filled in for a meeting,
+including comments, are visible to everybody who knows the URL. Don't enter personal details there.
 
 ## Tests
 - php tests/run.php (needs the curl, mbstring and openssl PHP extensions)

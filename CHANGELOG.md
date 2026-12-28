@@ -11,7 +11,10 @@
 - If the connection to ChurchTools breaks while loading, the incomplete data is no longer cached.
 
 ### Fixed
-- The page and the ics feed use the end time of the meeting in ChurchTools. Before, all ics events were 30 minutes long.
+- The page and the ics feed show the feedback fields filled in for a meeting again: end time ("Bis" or "Dauer"),
+  location, comment and all other fields. **They are public**, so check that they contain no personal details.
+- Events in the ics feed end at the time filled in, for example 11:00 or 11.00. Without a valid time, they are 30
+  minutes long.
 - Titles in the ics feed no longer end with " : ".
 
 ### Removed

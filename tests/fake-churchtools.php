@@ -58,8 +58,21 @@ if ($path === '/api/groups') {
         $day = $id >= 200 && $id < 300 ? '02' : '01';
         $data = [[
             'id' => $id * 10, 'groupId' => $id, 'isCanceled' => false,
-            'dateFrom' => "2026-07-{$day}T08:00:00Z", 'dateTo' => "2026-07-{$day}T09:00:00Z",
+            'startDate' => "2026-07-{$day}T08:00:00Z",
+            // Like the real server: deprecated, and always equal to the start
+            'dateFrom' => "2026-07-{$day}T08:00:00Z", 'dateTo' => "2026-07-{$day}T08:00:00Z",
+            'pollResult' => $id !== 7 ? null : [
+                ['label' => 'Rückblick', 'type' => 'caption', 'options' => null],
+                ['label' => 'Bis', 'type' => 'input', 'value' => '11:00'],
+                ['label' => 'Ort', 'type' => 'select', 'options' => 'Kirche Nidau,Anderer', 'value' => 'Kirche Nidau'],
+                ['label' => 'Kommentar', 'type' => 'textarea', 'value' => 'Bitte warm anziehen'],
+                ['label' => 'Material', 'type' => 'input', 'value' => 'Stifte'],
+                ['label' => 'Bemerkung', 'type' => 'input', 'value' => null],
+            ],
         ]];
+        if ($id === 301) {
+            unset($data[0]['startDate']); // Older servers
+        }
     } else {
         $data = $toGroups(($match[2] === 'children' ? $children : $parents)[$id] ?? []);
     }

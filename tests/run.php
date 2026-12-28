@@ -147,42 +147,25 @@ test('free-text end time does not crash', function () {
     }
 });
 
-test('meeting end is used when no end time was filled in', function () {
-    $entry = entry();
-    $entry->getStartDate()->setTimezone(new DateTimeZone('Europe/Zurich'));
-    $entry->setEndDateTime(new DateTime('2026-07-01T09:15:00Z'));
-    same('2026-07-01 11:15', $entry->getEndDateTime()->format('Y-m-d H:i'));
-    same('11:15', $entry->getEndLabel());
-    $entry->setEndTime('11:30');
-    same('2026-07-01 11:30', $entry->getEndDateTime()->format('Y-m-d H:i'));
-    same('11:30', $entry->getEndLabel());
-});
-
-test('end on another day shows the date', function () {
-    $entry = entry();
-    $entry->setEndDateTime(new DateTime('2026-07-03T09:00:00Z'));
-    same('03.07.2026 09:00', $entry->getEndLabel());
-});
-
-test('meeting end that is not after the start is ignored', function () {
-    foreach (['2026-07-01T08:00:00Z', '2026-07-01T07:00:00Z'] as $end) {
+test('usual ways to write a time are understood', function () {
+    foreach (['9:15' => '09:15', '11.00' => '11:00', '11:00 Uhr' => '11:00', ' 11:00 ' => '11:00'] as $text => $time) {
         $entry = entry();
-        $entry->setEndDateTime(new DateTime($end));
-        same(null, $entry->getEndDateTime());
-        same(null, $entry->getEndLabel());
+        $entry->setEndTime($text);
+        same("2026-07-01 $time", $entry->getEndDateTime()->format('Y-m-d H:i'));
     }
 });
 
-test('cache entries of version 1.0.0 can still be read', function () {
-    $data = entry()->toArray();
-    unset($data['endDateTime']);
-    same(null, KUWDaten::fromArray($data)->getEndDateTime());
+test('end time that is not after the start is ignored', function () {
+    foreach (['08:00', '07:30'] as $text) {
+        $entry = entry();
+        $entry->setEndTime($text);
+        same(null, $entry->getEndDateTime());
+    }
 });
 
 test('entry survives an array round trip', function () {
     $entry = entry();
     $entry->setEndTime('11:30');
-    $entry->setEndDateTime(new DateTime('2026-07-01T09:15:00Z'));
     $entry->setRemarks("a\nb");
     $entry->setLocation('Nidau');
     $entry->setIsCanceled(true);
@@ -268,8 +251,31 @@ test('ICS feed contains the meeting in local time', function () use ($url) {
     contains('UID:70.7@ref-nidau.ch', $ics);
     contains('DTSTART:20260701T100000', $ics);
     contains('DTEND:20260701T110000', $ics);
+    contains('LOCATION:Kirche Nidau', $ics);
+    contains('DESCRIPTION:Bitte warm anziehen\nMaterial: Stifte\nOrt: Kirche Nidau', $ics);
     contains('Warning', $ics, false);
     contains('Deprecated', $ics, false);
+});
+
+test('HTML page shows all filled-in feedback fields', function () use ($url) {
+    [$html] = runIndex(makeApp(['serverURL' => $url]));
+    contains('10:00 Europe/Zurich - 11:00', $html);
+    contains('Ort: Kirche Nidau', $html);
+    contains("Bitte warm anziehen<br />\nMaterial: Stifte", $html);
+    // Section headings and empty fields have no answer
+    contains('Rückblick', $html, false);
+    contains('Bemerkung', $html, false);
+});
+
+test('an end time before the start does not break the feed', function () use ($url) {
+    $app = makeApp(['serverURL' => $url]);
+    $entry = entry();
+    $entry->setEndTime('07:30');
+    (new EntryCache("$app/cache"))->set('entries', ['KUW' => [$entry->toArray()]], 60);
+    [$ics, $status] = runIndex($app, 'ics');
+    same(200, $status);
+    contains('END:VCALENDAR', $ics);
+    contains('SUMMARY:KUW : 07:30', $ics);
 });
 
 test('ICS title has no empty end time', function () use ($url) {
@@ -348,10 +354,11 @@ test('groups with shared parents need few calls and show all meetings', function
     same($calls, array_values(array_unique($calls)));
 });
 
-test('servers without the hierarchy call still work', function () use ($url) {
+test('older servers without hierarchy call and startDate still work', function () use ($url) {
     [$html, $status] = runIndex(makeApp(['serverURL' => $url, 'groupType' => 21]));
     same(200, $status);
     contains('Klasse 301', $html);
+    contains('01.07.2026', $html);
     contains('02.07.2026', $html);
 });
 

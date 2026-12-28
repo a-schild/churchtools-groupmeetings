@@ -5,7 +5,6 @@ use CTApi\CTClient;
 use CTApi\CTLog;
 use CTApi\Exceptions\CTConnectException;
 use CTApi\Exceptions\CTRequestException;
-use CTApi\Models\Groups\GroupMeeting\GroupMeetingRequestBuilder;
 use CTApi\Utils\CTResponseUtil;
 
 /**
@@ -69,7 +68,10 @@ class ChurchToolsLoader
         return count($group->requestGroupChildren()->get()) > 0;
     }
 
-    /** Returns the meetings of the group followed by the ones of its parents. */
+    /**
+     * Returns the meetings of the group followed by the ones of its parents, as arrays from the API.
+     * The GroupMeeting model of churchtools-api 2.1 can't be used, it drops the feedback fields (pollResult).
+     */
     public function getMeetingsWithParents($group): array
     {
         $id = (int) $group->getId();
@@ -82,10 +84,15 @@ class ChurchToolsLoader
     {
         if (!isset($this->meetings[$groupId])) {
             try {
-                $this->meetings[$groupId] = (new GroupMeetingRequestBuilder($groupId))
-                    ->where('start_date', $this->fromDate)
-                    ->where('end_date', $this->endDate)
-                    ->get();
+                $response = CTClient::getClient()->get(
+                    "/api/groups/$groupId/meetings",
+                    ['query' => ['start_date' => $this->fromDate, 'end_date' => $this->endDate]]
+                );
+                // Older servers only send dateFrom
+                $this->meetings[$groupId] = array_map(
+                    fn($meeting) => $meeting + ['startDate' => $meeting['dateFrom'] ?? null],
+                    CTResponseUtil::dataAsArray($response)
+                );
             } catch (CTConnectException $e) {
                 throw $e;
             } catch (CTRequestException $e) {
