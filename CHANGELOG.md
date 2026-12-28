@@ -10,6 +10,10 @@
 - Only one visitor at a time loads new data. The others see the previous data, or wait if there is none yet.
 - If the connection to ChurchTools breaks while loading, the incomplete data is no longer cached.
 
+### Fixed
+- The page and the ics feed use the end time of the meeting in ChurchTools. Before, all ics events were 30 minutes long.
+- Titles in the ics feed no longer end with " : ".
+
 ### Removed
 - The NetBeans project folder `nbproject`.
 

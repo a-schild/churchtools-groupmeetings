@@ -110,6 +110,9 @@ if ($cachedEntries !== null) {
                         $kuwEntry->setUID($meeting->getID() . "." . $meeting->getGroupID());
                         $kuwEntry->setIsCanceled((bool) $meeting->getIsCanceled());
                         $kuwEntry->setStartDate(new DateTime($meeting->getDateFrom(), new DateTimeZone("UTC")));
+                        if ($meeting->getDateTo() != null) {
+                            $kuwEntry->setEndDateTime(new DateTime($meeting->getDateTo(), new DateTimeZone("UTC")));
+                        }
                         if ($untilTime != null) {
                             $kuwEntry->setEndTime($untilTime);
                         }
@@ -193,7 +196,7 @@ if ($hasError && $isIcs) {
                     $eventobj->setSummary($calSummary);
                     $eventobj->setEnd($endTime);
                 } else {
-                    $eventobj->setSummary($calSummary . " : " . $meeting->getEndTime());
+                    $eventobj->setSummary($meeting->getEndTime() ? $calSummary . " : " . $meeting->getEndTime() : $calSummary);
                 }
 
                 if ($meeting->getLocation() != null && $meeting->getLocation() != "") {
@@ -268,7 +271,7 @@ if ($hasError && $isIcs) {
                 ?>
                             <div class="row <?= $isPast ? "ispast" : "" ?>">
                 <?php if ($meeting->isCanceled()) { ?><strike><?php } ?>
-                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndTime() != null ? "- " . h($meeting->getEndTime()) . " " : "") ?>
+                                    <div class="col-4 <?= $meeting->isCanceled() ? "bg-danger" : "" ?>"><?= $meeting->getStartDate()->format("d.m.Y H:i e") ?> <?= ($meeting->getEndLabel() != null ? "- " . h($meeting->getEndLabel()) . " " : "") ?>
                 <?php if ($meeting->isCanceled()) { ?></strike><br />Treffen wurde abgesagt</span><?php } ?>
                             </div>
                             <div class="col-8">

@@ -147,9 +147,42 @@ test('free-text end time does not crash', function () {
     }
 });
 
+test('meeting end is used when no end time was filled in', function () {
+    $entry = entry();
+    $entry->getStartDate()->setTimezone(new DateTimeZone('Europe/Zurich'));
+    $entry->setEndDateTime(new DateTime('2026-07-01T09:15:00Z'));
+    same('2026-07-01 11:15', $entry->getEndDateTime()->format('Y-m-d H:i'));
+    same('11:15', $entry->getEndLabel());
+    $entry->setEndTime('11:30');
+    same('2026-07-01 11:30', $entry->getEndDateTime()->format('Y-m-d H:i'));
+    same('11:30', $entry->getEndLabel());
+});
+
+test('end on another day shows the date', function () {
+    $entry = entry();
+    $entry->setEndDateTime(new DateTime('2026-07-03T09:00:00Z'));
+    same('03.07.2026 09:00', $entry->getEndLabel());
+});
+
+test('meeting end that is not after the start is ignored', function () {
+    foreach (['2026-07-01T08:00:00Z', '2026-07-01T07:00:00Z'] as $end) {
+        $entry = entry();
+        $entry->setEndDateTime(new DateTime($end));
+        same(null, $entry->getEndDateTime());
+        same(null, $entry->getEndLabel());
+    }
+});
+
+test('cache entries of version 1.0.0 can still be read', function () {
+    $data = entry()->toArray();
+    unset($data['endDateTime']);
+    same(null, KUWDaten::fromArray($data)->getEndDateTime());
+});
+
 test('entry survives an array round trip', function () {
     $entry = entry();
     $entry->setEndTime('11:30');
+    $entry->setEndDateTime(new DateTime('2026-07-01T09:15:00Z'));
     $entry->setRemarks("a\nb");
     $entry->setLocation('Nidau');
     $entry->setIsCanceled(true);
@@ -234,8 +267,16 @@ test('ICS feed contains the meeting in local time', function () use ($url) {
     contains('BEGIN:VCALENDAR', $ics);
     contains('UID:70.7@ref-nidau.ch', $ics);
     contains('DTSTART:20260701T100000', $ics);
+    contains('DTEND:20260701T110000', $ics);
     contains('Warning', $ics, false);
     contains('Deprecated', $ics, false);
+});
+
+test('ICS title has no empty end time', function () use ($url) {
+    $app = makeApp(['serverURL' => $url]);
+    (new EntryCache("$app/cache"))->set('entries', ['KUW' => [entry()->toArray()]], 60);
+    [$ics] = runIndex($app, 'ics');
+    contains("SUMMARY:KUW\r\n", $ics);
 });
 
 test('second request is served from the cache', function () use ($url, $logins) {
@@ -244,7 +285,7 @@ test('second request is served from the cache', function () use ($url, $logins) 
     runIndex($app);
     [$html] = runIndex($app);
     same(1, $logins() - $before);
-    contains('01.07.2026 10:00', $html);
+    contains('01.07.2026 10:00 Europe/Zurich - 11:00', $html);
 });
 
 test('failed login shows no details, and is not retried at once', function () use ($url, $logins) {

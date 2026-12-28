@@ -14,6 +14,7 @@
 class KUWDaten {
     private $startDate;
     private $endTime;
+    private $endDateTime;
     private $classTitle;
     private $title;
     private $location;
@@ -42,6 +43,12 @@ class KUWDaten {
         return $this->endTime;
     }
     
+    /** End of the meeting in ChurchTools, used when no valid end time was filled in */
+    public function setEndDateTime(\DateTime $endDateTime)
+    {
+        $this->endDateTime= $endDateTime;
+    }
+
     public function getEndDateTime(): ?\DateTime
     {
         // Free text like "2 Std" has no usable end time
@@ -51,10 +58,28 @@ class KUWDaten {
             $retVal->setTime((int) $matches[1], (int) $matches[2]);
             return $retVal;
         }
-        else
+        if ($this->endDateTime != null && $this->endDateTime > $this->getStartDate())
+        {
+            $retVal= clone $this->endDateTime;
+            return $retVal->setTimezone($this->getStartDate()->getTimezone());
+        }
+        return null;
+    }
+
+    /** End for the HTML page: the text filled in, or else the end of the meeting */
+    public function getEndLabel(): ?string
+    {
+        if ($this->endTime != null && $this->endTime != "")
+        {
+            return $this->endTime;
+        }
+        $end= $this->getEndDateTime();
+        if ($end == null)
         {
             return null;
         }
+        $isSameDay= $end->format("Ymd") == $this->getStartDate()->format("Ymd");
+        return $end->format($isSameDay ? "H:i" : "d.m.Y H:i");
     }
     
     public function setTitle(string $title)
@@ -134,6 +159,7 @@ class KUWDaten {
             'uid' => $this->uid,
             'startDate' => $this->startDate->format(\DateTime::ATOM),
             'endTime' => $this->endTime,
+            'endDateTime' => $this->endDateTime?->format(\DateTime::ATOM),
             'classTitle' => $this->classTitle,
             'title' => $this->title,
             'location' => $this->location,
@@ -149,6 +175,8 @@ class KUWDaten {
         $entry->uid= $data['uid'];
         $entry->startDate= new \DateTime($data['startDate']);
         $entry->endTime= $data['endTime'];
+        // Not in cache files of version 1.0.0
+        $entry->endDateTime= isset($data['endDateTime']) ? new \DateTime($data['endDateTime']) : null;
         $entry->classTitle= $data['classTitle'];
         $entry->title= $data['title'];
         $entry->location= $data['location'];
