@@ -10,7 +10,7 @@ Currently there is no config to change this
 ## How to install
 - Either download churchtools-groupmeetings-(version).zip from the
   [releases page](https://github.com/a-schild/churchtools-groupmeetings/releases) and unpack it.
-  From the version after 1.0.0 on, it contains all dependencies and Composer is not needed.
+  It contains all dependencies, Composer is not needed.
 - Or use git clone https://github.com/a-schild/churchtools-groupmeetings.git
   and run composer install --no-dev
 - copy the src/config.sample to src/config.php and put in your values
