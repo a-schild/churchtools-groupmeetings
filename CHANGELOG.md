@@ -1,0 +1,35 @@
+# Changelog
+
+## 1.0.0 (not yet released)
+First version with a version number.
+
+### Upgrading an existing installation
+- Run `composer install --no-dev`.
+- Make sure the web server user can write to the new `cache` folder next to `src`, or set `cacheDir` in `config.php`.
+- Only make the `src` folder reachable from the web, not `vendor`, `cache` or `.git`.
+- Check that `serverURL` in `config.php` starts with `https://`.
+- Delete the old log files in `vendor/5pm-hdh/churchtools-api/` and the old `kuwdaten` folder in the system temp directory.
+- If console and debug logging were ever enabled together, replace the ChurchTools login token. It may be in the server logs.
+
+### Security
+- Texts from ChurchTools are escaped on the HTML page (stored XSS).
+- Visitors no longer see internal error messages. Details go to the PHP error log.
+- `loggingToFileEnabled` and `loggingToConsoleEnabled` set to `false` now really turn logging off.
+- Credentials are removed from log entries.
+- The cache is stored as JSON in a private folder instead of serialized PHP objects in the shared temp directory.
+- Updated Guzzle, psr7 and other dependencies with known vulnerabilities.
+
+### Changed
+- If ChurchTools can't be reached, the page and the ics feed return HTTP status 503, and the next attempt is made after one minute.
+- The page no longer starts a PHP session.
+
+### Fixed
+- Free-text end times like "2 Std" no longer cause an error.
+- `config.sample` was not valid PHP because of a missing comma.
+
+### Removed
+- The unused scripts `select-cal-grouptypes.php` and `export-xlsx.php`.
+- The dependencies PhpSpreadsheet, Flysystem and cache/filesystem-adapter.
+
+### Added
+- Tests, run them with `php tests/run.php`.
