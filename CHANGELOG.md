@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (not yet released)
+## 1.1.1 (2026-12-28)
 ### Changed
 - ChurchTools calls now name this app and its version in the User-Agent, for example `churchtools-groupmeetings/1.1.1`.
   Before, only the library used was visible there.
