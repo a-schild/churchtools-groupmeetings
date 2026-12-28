@@ -15,6 +15,7 @@ use Jsvrcek\ICS\CalendarExport;
 
 require_once __DIR__ . '/KUWDaten.php';
 require_once __DIR__ . '/EntryCache.php';
+require_once __DIR__ . '/ChurchToolsLoader.php';
 require_once __DIR__ . '/functions.php';
 
 // After a failed load, wait this many seconds before asking ChurchTools again
@@ -28,6 +29,17 @@ $calendareEntries = array();
 $hasError = false;
 
 $cachedEntries = $cache->get("entries");
+if ($cachedEntries === null && $cache->get("failure") === null) {
+    if (!$cache->lock(false)) {
+        // Another request is loading: use the previous data, or wait if there is none
+        $cachedEntries = $cache->getExpired("entries");
+        if ($cachedEntries === null) {
+            $cache->lock(true);
+        }
+    }
+    // Another request may have finished loading in the meantime
+    $cachedEntries ??= $cache->get("entries");
+}
 if ($cachedEntries !== null) {
     CTLog::getLog()->info("Loading data from existing cache");
     foreach ($cachedEntries as $calName => $calEntries) {
@@ -49,6 +61,7 @@ if ($cachedEntries !== null) {
             CTConfig::authWithCredentials($configs["loginUser"], $configs["loginPassword"]);
         }
         CTLog::getLog()->debug("Login ok");
+        CTConfig::setPaginationPageSize(ChurchToolsLoader::PAGE_SIZE);
         $selectedGroups = GroupRequest::where("group_type_ids", [$groupType])->get();
         $sDate = new \DateTime('now');
         $sDate->sub(new \DateInterval('P1Y'));
@@ -57,76 +70,42 @@ if ($cachedEntries !== null) {
         $eDate->add(new \DateInterval('P1Y'));
         $endDate= $eDate->format('Y-m-d');
         
+        $loader = new ChurchToolsLoader($selectedGroups, (int) $groupType, $fromDate, $endDate);
         foreach ($selectedGroups as $group) {
-            $childGroups = $group->requestGroupChildren()->get();
-            if ($childGroups != null && sizeof($childGroups) > 0) {
-                // Has children, ignore it
+            if ($loader->hasChildren($group)) {
                 CTLog::getLog()->debug("Ignoring parent group [" . $group->getName() . "] id [" . $group->getId() . "]");
             } else {
-                CTLog::getLog()->debug("Get meetings for group [" . $group->getName() . "] id [" . $group->getId() . "]");
-                try {
-                    $meetings = $group->requestGroupMeetings()?->where("start_date", $fromDate)
-                        ->where("end_date", $endDate)->get();
-                    CTLog::getLog()->debug("Got ".sizeof($meetings)." meetings for group [" . $group->getName() . "] id [" . $group->getId() . "]");
-                } catch (Exception $e) {
-                    $meetings = null;
-                    CTLog::getLog()->warning("Get meetings for group [" . $group->getName() . "] id [" . $group->getId() . "] failed");
-                }
-                $parentGroups = $group->requestGroupParents()->get();
-                if ($parentGroups != null && sizeof($parentGroups) > 0) {
-                    CTLog::getLog()->debug("Got parent groups for [" . $group->getName() . "] id [" . $group->getId() . "]");
-                    // Has parents, look if there are groupmeetings too
-                    foreach ($parentGroups as $gid) {
-                        CTLog::getLog()->debug("Get meetings for group [" . $gid->getName() . "] id [" . $gid->getId() . "]");
-                        $meetings2 = $gid->requestGroupMeetings()?->where("start_date", $fromDate)
-                        ->where("end_date", $endDate)->get();
-                        if ($meetings2 != null && sizeof($meetings2) > 0) {
-                            if ($meetings != null && sizeof($meetings) > 0) {
-                                $meetings = array_merge($meetings, $meetings2);
-                            } else {
-                                $meetings = $meetings2;
-                            }
-                        } else {
-                            CTLog::getLog()->debug("Got no groups meetings for [" . $gid->getName() . "] id [" . $gid->getId() . "]");
-                        }
-                    }
-                } else {
-                    CTLog::getLog()->debug("No parent groups for [" . $group->getName() . "] id [" . $group->getId() . "]");
-                }
-                if ($meetings != null && sizeof($meetings) > 0) {
+                $meetings = $loader->getMeetingsWithParents($group);
+                if ($meetings) {
                     usort($meetings,
                         function ($a, $b) {
-                            return strtotime($a->getDateFrom()) - strtotime($b->getDateFrom());
+                            return strtotime($a["startDate"]) - strtotime($b["startDate"]);
                         });
                     $myCalendar = array();
                     $calendarTitle = $group->getName();
                     foreach ($meetings as $meeting) {
-                        $pollResult = $meeting->getPollResult();
                         $remainingResults = [];
                         $untilTime = null;
                         $ort = null;
-                        // churchtools-api 2.1 does not deliver poll results as a list
-                        if (is_array($pollResult)) {
-                            foreach ($pollResult as $result) {
-                                $v = pollValueToString($result["value"] ?? null);
-                                if ($v != "") {
-                                    if ($result["label"] == "Bis" || $result["label"] == "Dauer") {
-                                        $untilTime = $v;
-                                    } elseif ($result["label"] == "Ort?" || $result["label"] == "Ort") {
-                                        $ort = $v;
-                                    } elseif ($result["label"] == "Anderer Ort") {
-                                        $ort = $v;
-                                    } else {
-                                        $remainingResults[$result["label"]] = $v;
-                                    }
+                        $pollResult = $meeting["pollResult"] ?? null;
+                        foreach (is_array($pollResult) ? $pollResult : [] as $result) {
+                            $label = $result["label"] ?? "";
+                            $v = pollValueToString($result["value"] ?? null);
+                            if ($v != "") {
+                                if ($label == "Bis" || $label == "Dauer") {
+                                    $untilTime = $v;
+                                } elseif ($label == "Ort?" || $label == "Ort" || $label == "Anderer Ort") {
+                                    $ort = $v;
+                                } else {
+                                    $remainingResults[$label] = $v;
                                 }
                             }
                         }
                         $kuwEntry = new KUWDaten();
                         $kuwEntry->setClassTitle($calendarTitle);
-                        $kuwEntry->setUID($meeting->getID() . "." . $meeting->getGroupID());
-                        $kuwEntry->setIsCanceled((bool) $meeting->getIsCanceled());
-                        $kuwEntry->setStartDate(new DateTime($meeting->getDateFrom(), new DateTimeZone("UTC")));
+                        $kuwEntry->setUID($meeting["id"] . "." . $meeting["groupId"]);
+                        $kuwEntry->setIsCanceled((bool) ($meeting["isCanceled"] ?? false));
+                        $kuwEntry->setStartDate(new DateTime($meeting["startDate"], new DateTimeZone("UTC")));
                         if ($untilTime != null) {
                             $kuwEntry->setEndTime($untilTime);
                         }
@@ -162,6 +141,7 @@ if ($cachedEntries !== null) {
         $hasError = true;
     }
 }
+$cache->unlock();
 
 $isIcs = ($_REQUEST["format"] ?? "") === "ics";
 if ($hasError) {
@@ -209,19 +189,17 @@ if ($hasError && $isIcs) {
                     $eventobj->setSummary($calSummary);
                     $eventobj->setEnd($endTime);
                 } else {
-                    $eventobj->setSummary($calSummary . " : " . $meeting->getEndTime());
+                    $eventobj->setSummary($meeting->getEndTime() ? $calSummary . " : " . $meeting->getEndTime() : $calSummary);
                 }
 
+                $description = (string) $meeting->getRemarks();
                 if ($meeting->getLocation() != null && $meeting->getLocation() != "") {
                     $evLocation = new Location();
                     $evLocation->setName($meeting->getLocation());
                     $eventobj->addLocation($evLocation);
-                    // Add description
-                    $eventobj->setDescription($meeting->getRemarks() . "\nOrt: " . $meeting->getLocation());
-                } else {
-                    // Add description
-                    $eventobj->setDescription($meeting->getRemarks());
+                    $description .= ($description != "" ? "\n" : "") . "Ort: " . $meeting->getLocation();
                 }
+                $eventobj->setDescription($description);
                 $calendar->addEvent($eventobj);
             }
         }

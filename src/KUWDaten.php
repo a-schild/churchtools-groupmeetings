@@ -42,19 +42,17 @@ class KUWDaten {
         return $this->endTime;
     }
     
+    /** The end time filled in, if it is a valid time after the start */
     public function getEndDateTime(): ?\DateTime
     {
-        // Free text like "2 Std" has no usable end time
-        if (preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', (string) $this->endTime, $matches))
-        {
-            $retVal= clone $this->getStartDate();
-            $retVal->setTime((int) $matches[1], (int) $matches[2]);
-            return $retVal;
-        }
-        else
+        // Understands 9:15, 11.00 and "11:00 Uhr", but not free text like "2 Std"
+        if (!preg_match('/^\s*([01]?\d|2[0-3])[:.]([0-5]\d)(\s*Uhr)?\s*$/i', (string) $this->endTime, $matches))
         {
             return null;
         }
+        $retVal= clone $this->getStartDate();
+        $retVal->setTime((int) $matches[1], (int) $matches[2]);
+        return $retVal > $this->getStartDate() ? $retVal : null;
     }
     
     public function setTitle(string $title)

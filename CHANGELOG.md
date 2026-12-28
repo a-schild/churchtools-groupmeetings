@@ -1,8 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-28)
+### Upgrading from 1.0.0
+- Before the update, check the feedback fields of your meetings, including past ones. All filled-in fields become public.
+- Unpack `churchtools-groupmeetings-1.1.0.zip` and copy your `config.php` into its `src` folder.
+- If you keep the old `cache` folder, delete the files in it. Otherwise the new fields appear only when the cache expires.
+
 ### Added
 - Releases get a zip file with product name and version, including all dependencies, so servers need no Composer.
+
+### Changed
+- Far fewer ChurchTools API calls: children and parents of all groups are read with one call, and the meetings of a
+  parent group are read only once.
+- Only one visitor at a time loads new data. The others see the previous data, or wait if there is none yet.
+- If the connection to ChurchTools breaks while loading, the incomplete data is no longer cached.
+
+### Fixed
+- The page and the ics feed show the feedback fields filled in for a meeting again: end time ("Bis" or "Dauer"),
+  location, comment and all other fields. **They are public**, so check that they contain no personal details.
+- Events in the ics feed end at the time filled in, for example 11:00 or 11.00. Without a valid time, they are 30
+  minutes long.
+- Titles in the ics feed no longer end with " : ".
 
 ### Removed
 - The NetBeans project folder `nbproject`.

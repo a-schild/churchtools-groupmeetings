@@ -67,24 +67,37 @@ function makeApp(array $config): string
     return $app;
 }
 
-/** Runs index.php in its own process and returns [output, HTTP status, stderr]. */
-function runIndex(string $app, string $format = ''): array
+/** Starts index.php in its own process. */
+function startIndex(string $app, string $format = ''): array
 {
     file_put_contents("$app/request.php", '<?php register_shutdown_function(function () { echo "\nSTATUS=", http_response_code() ?: 200; });'
         . '$_GET["format"] = $_REQUEST["format"] = ' . var_export($format, true) . '; require "./index.php";');
     $env = ['TMP' => "$app/tmp", 'TEMP' => "$app/tmp", 'TMPDIR' => "$app/tmp"] + getenv();
+    $errorFile = "$app/stderr" . bin2hex(random_bytes(4)) . '.txt';
     $process = proc_open(
         [PHP_BINARY, '-d', 'display_errors=1', "$app/request.php"],
-        [['pipe', 'r'], ['pipe', 'w'], ['file', "$app/stderr.txt", 'w']],
+        [['pipe', 'r'], ['pipe', 'w'], ['file', $errorFile, 'w']],
         $pipes,
         "$app/src",
         $env
     );
     fclose($pipes[0]);
-    $output = stream_get_contents($pipes[1]);
+    return [$process, $pipes[1], $errorFile];
+}
+
+/** Waits for a started index.php and returns [output, HTTP status, stderr]. */
+function finishIndex(array $started): array
+{
+    [$process, $pipe, $errorFile] = $started;
+    $output = stream_get_contents($pipe);
     proc_close($process);
     preg_match('/\nSTATUS=(\d+)$/', $output, $match);
-    return [$output, (int) ($match[1] ?? 0), (string) file_get_contents("$app/stderr.txt")];
+    return [$output, (int) ($match[1] ?? 0), (string) file_get_contents($errorFile)];
+}
+
+function runIndex(string $app, string $format = ''): array
+{
+    return finishIndex(startIndex($app, $format));
 }
 
 // --- Fake ChurchTools server -------------------------------------------------
@@ -128,6 +141,22 @@ test('end time HH:MM is applied to the start date', function () {
 
 test('free-text end time does not crash', function () {
     foreach (['2 Std', 'abcde', '99:99'] as $text) {
+        $entry = entry();
+        $entry->setEndTime($text);
+        same(null, $entry->getEndDateTime());
+    }
+});
+
+test('usual ways to write a time are understood', function () {
+    foreach (['9:15' => '09:15', '11.00' => '11:00', '11:00 Uhr' => '11:00', ' 11:00 ' => '11:00'] as $text => $time) {
+        $entry = entry();
+        $entry->setEndTime($text);
+        same("2026-07-01 $time", $entry->getEndDateTime()->format('Y-m-d H:i'));
+    }
+});
+
+test('end time that is not after the start is ignored', function () {
+    foreach (['08:00', '07:30'] as $text) {
         $entry = entry();
         $entry->setEndTime($text);
         same(null, $entry->getEndDateTime());
@@ -221,8 +250,39 @@ test('ICS feed contains the meeting in local time', function () use ($url) {
     contains('BEGIN:VCALENDAR', $ics);
     contains('UID:70.7@ref-nidau.ch', $ics);
     contains('DTSTART:20260701T100000', $ics);
+    contains('DTEND:20260701T110000', $ics);
+    contains('LOCATION:Kirche Nidau', $ics);
+    contains('DESCRIPTION:Bitte warm anziehen\nMaterial: Stifte\nOrt: Kirche Nidau', $ics);
     contains('Warning', $ics, false);
     contains('Deprecated', $ics, false);
+});
+
+test('HTML page shows all filled-in feedback fields', function () use ($url) {
+    [$html] = runIndex(makeApp(['serverURL' => $url]));
+    contains('10:00 Europe/Zurich - 11:00', $html);
+    contains('Ort: Kirche Nidau', $html);
+    contains("Bitte warm anziehen<br />\nMaterial: Stifte", $html);
+    // Section headings and empty fields have no answer
+    contains('Rückblick', $html, false);
+    contains('Bemerkung', $html, false);
+});
+
+test('an end time before the start does not break the feed', function () use ($url) {
+    $app = makeApp(['serverURL' => $url]);
+    $entry = entry();
+    $entry->setEndTime('07:30');
+    (new EntryCache("$app/cache"))->set('entries', ['KUW' => [$entry->toArray()]], 60);
+    [$ics, $status] = runIndex($app, 'ics');
+    same(200, $status);
+    contains('END:VCALENDAR', $ics);
+    contains('SUMMARY:KUW : 07:30', $ics);
+});
+
+test('ICS title has no empty end time', function () use ($url) {
+    $app = makeApp(['serverURL' => $url]);
+    (new EntryCache("$app/cache"))->set('entries', ['KUW' => [entry()->toArray()]], 60);
+    [$ics] = runIndex($app, 'ics');
+    contains("SUMMARY:KUW\r\n", $ics);
 });
 
 test('second request is served from the cache', function () use ($url, $logins) {
@@ -231,7 +291,7 @@ test('second request is served from the cache', function () use ($url, $logins) 
     runIndex($app);
     [$html] = runIndex($app);
     same(1, $logins() - $before);
-    contains('01.07.2026 10:00', $html);
+    contains('01.07.2026 10:00 Europe/Zurich - 11:00', $html);
 });
 
 test('failed login shows no details, and is not retried at once', function () use ($url, $logins) {
@@ -266,6 +326,69 @@ test('debug logging does not reveal the API token', function () use ($url) {
     ]));
     contains('GET-Request', $output);
     contains('good-secret-token', $output, false);
+});
+
+/** Runs $body and returns the ChurchTools calls it caused. */
+$callsDuring = function (callable $body) use ($requestLog): array {
+    $before = count(file($requestLog));
+    $body();
+    return array_map('trim', array_slice(file($requestLog), $before));
+};
+
+test('groups with shared parents need few calls and show all meetings', function () use ($url, $callsDuring) {
+    $calls = $callsDuring(function () use ($url, &$html, &$status) {
+        [$html, $status] = runIndex(makeApp(['serverURL' => $url, 'groupType' => 20]));
+    });
+    same(200, $status);
+    // 11 classes with their own meeting; 104 only groups other classes, so it is not listed
+    same(11, substr_count($html, 'group-title'));
+    contains('Klasse 104', $html, false);
+    // The child of 105 is not visible, so 105 is still a class
+    contains('Klasse 105', $html);
+    // Meeting of parent 200 below each of its three classes
+    same(3, substr_count($html, '02.07.2026'));
+    // 101 shows its own meeting and the one of its parent 104
+    same(12, substr_count($html, '01.07.2026'));
+    // Login, group list, hierarchy, children of 105, meetings of 11 classes and 3 parents
+    same(18, count($calls));
+    same($calls, array_values(array_unique($calls)));
+});
+
+test('older servers without hierarchy call and startDate still work', function () use ($url) {
+    [$html, $status] = runIndex(makeApp(['serverURL' => $url, 'groupType' => 21]));
+    same(200, $status);
+    contains('Klasse 301', $html);
+    contains('01.07.2026', $html);
+    contains('02.07.2026', $html);
+});
+
+test('visitors get the previous data while another one loads', function () use ($url, $callsDuring) {
+    $app = makeApp(['serverURL' => $url]);
+    $cache = new EntryCache("$app/cache");
+    $cache->set('entries', ['Vorherige Daten' => [entry()->toArray()]], -1);
+    same(true, $cache->lock(false));
+    $calls = $callsDuring(function () use ($app, &$html) {
+        [$html] = runIndex($app);
+    });
+    contains('Vorherige Daten', $html);
+    same([], $calls);
+    $cache->unlock();
+    [$html] = runIndex($app);
+    contains('Vorherige Daten', $html, false);
+});
+
+test('two visitors at the same time cause only one load', function () use ($url, $logins, $requestLog) {
+    touch("$requestLog.slow");
+    $app = makeApp(['serverURL' => $url]);
+    $before = $logins();
+    $started = [startIndex($app), startIndex($app)];
+    foreach ($started as $one) {
+        [$html, $status] = finishIndex($one);
+        same(200, $status);
+        contains('01.07.2026 10:00', $html);
+    }
+    unlink("$requestLog.slow");
+    same(1, $logins() - $before);
 });
 
 test('sample config is valid PHP', function () use ($src) {
