@@ -43,5 +43,6 @@ including comments, are visible to everybody who knows the URL. Don't enter pers
 See [CHANGELOG.md](CHANGELOG.md), including the notes for upgrading an existing installation.
 
 ## Making a release
+Raise APP_VERSION in src/functions.php and add the version to CHANGELOG.md.
 Publish a GitHub release with a tag like v1.1.0. The "Release zip" workflow then runs the tests
 and attaches churchtools-groupmeetings-1.1.0.zip, including the dependencies.

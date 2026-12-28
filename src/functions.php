@@ -1,8 +1,15 @@
 <?php
 declare(strict_types=1);
 
+use CTApi\CTClient;
 use CTApi\CTLog;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use Monolog\LogRecord;
+use Psr\Http\Message\RequestInterface;
+
+// Same as the newest version in CHANGELOG.md
+const APP_VERSION = '1.1.1';
 
 /** Escapes text for HTML output. Everything coming from ChurchTools must go through this. */
 function h(?string $text): string
@@ -45,4 +52,15 @@ function configureLogging(array $configs): void
     CTLog::getLog()->pushProcessor(
         fn(LogRecord $record) => $record->with(context: redactSecrets($record->context))
     );
+}
+
+/** Names this app in every ChurchTools call, so that ChurchTools support can recognise it. */
+function configureUserAgent(): void
+{
+    $userAgent = 'churchtools-groupmeetings/' . APP_VERSION . ' (5pm-hdh/churchtools-api)';
+    $handlers = HandlerStack::create();
+    $handlers->push(Middleware::mapRequest(
+        fn(RequestInterface $request) => $request->withHeader('User-Agent', $userAgent)
+    ));
+    CTClient::setClient(CTClient::createClient($handlers));
 }

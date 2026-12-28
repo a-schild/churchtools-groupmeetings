@@ -53,6 +53,7 @@ if ($cachedEntries !== null) {
     $groupType = $configs["groupType"]; // 5 = KUW
 
     try {
+        configureUserAgent();
         CTConfig::setApiUrl($configs["serverURL"]);
         // Both calls throw an exception when the login fails
         if (array_key_exists("loginToken", $configs)) {

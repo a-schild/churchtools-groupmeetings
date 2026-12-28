@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 file_put_contents(getenv('FAKE_CT_LOG'), $path . "\n", FILE_APPEND);
+file_put_contents(getenv('FAKE_CT_LOG') . '.agents', ($_SERVER['HTTP_USER_AGENT'] ?? '') . "\n", FILE_APPEND);
 header('Content-Type: application/json');
 
 function fail(int $status, string $message): never
