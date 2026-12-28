@@ -8,6 +8,8 @@ declare(strict_types=1);
 class EntryCache
 {
     private string $directory;
+    /** @var resource|null */
+    private $lockFile = null;
 
     public function __construct(string $directory)
     {
@@ -19,12 +21,23 @@ class EntryCache
 
     public function get(string $key): ?array
     {
+        return $this->read($key, false);
+    }
+
+    /** Also returns data which is already expired. */
+    public function getExpired(string $key): ?array
+    {
+        return $this->read($key, true);
+    }
+
+    private function read(string $key, bool $allowExpired): ?array
+    {
         $json = @file_get_contents($this->getPath($key));
         $content = $json === false ? null : json_decode($json, true);
-        if (!is_array($content) || !is_array($content['data'] ?? null) || time() >= ($content['expires'] ?? 0)) {
+        if (!is_array($content) || !is_array($content['data'] ?? null)) {
             return null;
         }
-        return $content['data'];
+        return $allowExpired || time() < ($content['expires'] ?? 0) ? $content['data'] : null;
     }
 
     public function set(string $key, array $data, int $lifeTime): bool
@@ -40,6 +53,33 @@ class EntryCache
             return false;
         }
         return true;
+    }
+
+    /**
+     * Makes sure that only one request loads new data. Returns false when another one does.
+     * Without a usable cache folder there is nothing to share, so every request may load.
+     */
+    public function lock(bool $wait): bool
+    {
+        $file = is_writable($this->directory) ? @fopen($this->directory . '/load.lock', 'c') : false;
+        if ($file === false) {
+            return true;
+        }
+        if (!flock($file, $wait ? LOCK_EX : LOCK_EX | LOCK_NB)) {
+            fclose($file);
+            return false;
+        }
+        $this->lockFile = $file;
+        return true;
+    }
+
+    public function unlock(): void
+    {
+        if ($this->lockFile !== null) {
+            flock($this->lockFile, LOCK_UN);
+            fclose($this->lockFile);
+            $this->lockFile = null;
+        }
     }
 
     private function getPath(string $key): string

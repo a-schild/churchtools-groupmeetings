@@ -22,6 +22,8 @@ Currently there is no config to change this
 - The application does store a cache in the cache folder next to src.
   If the folder does not exist, it is created (Which means it must have write access in that location)
   Use cacheDir in config.php to store it somewhere else.
+- ChurchTools is only asked when the cache has expired, see cacheLifeTime in config.php.
+  This needs about one call for each group, one for each parent group and three more.
   
 ## Usage
 - Just call https://yourserver/groupmeetings/index.php for the HTML page

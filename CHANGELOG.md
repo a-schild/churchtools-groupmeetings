@@ -4,6 +4,12 @@
 ### Added
 - Releases get a zip file with product name and version, including all dependencies, so servers need no Composer.
 
+### Changed
+- Far fewer ChurchTools API calls: children and parents of all groups are read with one call, and the meetings of a
+  parent group are read only once.
+- Only one visitor at a time loads new data. The others see the previous data, or wait if there is none yet.
+- If the connection to ChurchTools breaks while loading, the incomplete data is no longer cached.
+
 ### Removed
 - The NetBeans project folder `nbproject`.
 

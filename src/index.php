@@ -15,6 +15,7 @@ use Jsvrcek\ICS\CalendarExport;
 
 require_once __DIR__ . '/KUWDaten.php';
 require_once __DIR__ . '/EntryCache.php';
+require_once __DIR__ . '/ChurchToolsLoader.php';
 require_once __DIR__ . '/functions.php';
 
 // After a failed load, wait this many seconds before asking ChurchTools again
@@ -28,6 +29,17 @@ $calendareEntries = array();
 $hasError = false;
 
 $cachedEntries = $cache->get("entries");
+if ($cachedEntries === null && $cache->get("failure") === null) {
+    if (!$cache->lock(false)) {
+        // Another request is loading: use the previous data, or wait if there is none
+        $cachedEntries = $cache->getExpired("entries");
+        if ($cachedEntries === null) {
+            $cache->lock(true);
+        }
+    }
+    // Another request may have finished loading in the meantime
+    $cachedEntries ??= $cache->get("entries");
+}
 if ($cachedEntries !== null) {
     CTLog::getLog()->info("Loading data from existing cache");
     foreach ($cachedEntries as $calName => $calEntries) {
@@ -49,6 +61,7 @@ if ($cachedEntries !== null) {
             CTConfig::authWithCredentials($configs["loginUser"], $configs["loginPassword"]);
         }
         CTLog::getLog()->debug("Login ok");
+        CTConfig::setPaginationPageSize(ChurchToolsLoader::PAGE_SIZE);
         $selectedGroups = GroupRequest::where("group_type_ids", [$groupType])->get();
         $sDate = new \DateTime('now');
         $sDate->sub(new \DateInterval('P1Y'));
@@ -57,43 +70,13 @@ if ($cachedEntries !== null) {
         $eDate->add(new \DateInterval('P1Y'));
         $endDate= $eDate->format('Y-m-d');
         
+        $loader = new ChurchToolsLoader($selectedGroups, (int) $groupType, $fromDate, $endDate);
         foreach ($selectedGroups as $group) {
-            $childGroups = $group->requestGroupChildren()->get();
-            if ($childGroups != null && sizeof($childGroups) > 0) {
-                // Has children, ignore it
+            if ($loader->hasChildren($group)) {
                 CTLog::getLog()->debug("Ignoring parent group [" . $group->getName() . "] id [" . $group->getId() . "]");
             } else {
-                CTLog::getLog()->debug("Get meetings for group [" . $group->getName() . "] id [" . $group->getId() . "]");
-                try {
-                    $meetings = $group->requestGroupMeetings()?->where("start_date", $fromDate)
-                        ->where("end_date", $endDate)->get();
-                    CTLog::getLog()->debug("Got ".sizeof($meetings)." meetings for group [" . $group->getName() . "] id [" . $group->getId() . "]");
-                } catch (Exception $e) {
-                    $meetings = null;
-                    CTLog::getLog()->warning("Get meetings for group [" . $group->getName() . "] id [" . $group->getId() . "] failed");
-                }
-                $parentGroups = $group->requestGroupParents()->get();
-                if ($parentGroups != null && sizeof($parentGroups) > 0) {
-                    CTLog::getLog()->debug("Got parent groups for [" . $group->getName() . "] id [" . $group->getId() . "]");
-                    // Has parents, look if there are groupmeetings too
-                    foreach ($parentGroups as $gid) {
-                        CTLog::getLog()->debug("Get meetings for group [" . $gid->getName() . "] id [" . $gid->getId() . "]");
-                        $meetings2 = $gid->requestGroupMeetings()?->where("start_date", $fromDate)
-                        ->where("end_date", $endDate)->get();
-                        if ($meetings2 != null && sizeof($meetings2) > 0) {
-                            if ($meetings != null && sizeof($meetings) > 0) {
-                                $meetings = array_merge($meetings, $meetings2);
-                            } else {
-                                $meetings = $meetings2;
-                            }
-                        } else {
-                            CTLog::getLog()->debug("Got no groups meetings for [" . $gid->getName() . "] id [" . $gid->getId() . "]");
-                        }
-                    }
-                } else {
-                    CTLog::getLog()->debug("No parent groups for [" . $group->getName() . "] id [" . $group->getId() . "]");
-                }
-                if ($meetings != null && sizeof($meetings) > 0) {
+                $meetings = $loader->getMeetingsWithParents($group);
+                if ($meetings) {
                     usort($meetings,
                         function ($a, $b) {
                             return strtotime($a->getDateFrom()) - strtotime($b->getDateFrom());
@@ -162,6 +145,7 @@ if ($cachedEntries !== null) {
         $hasError = true;
     }
 }
+$cache->unlock();
 
 $isIcs = ($_REQUEST["format"] ?? "") === "ics";
 if ($hasError) {
