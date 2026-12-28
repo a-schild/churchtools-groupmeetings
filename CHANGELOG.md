@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (not yet released)
+## 1.0.0 (2026-12-28)
 First version with a version number.
 
 ### Upgrading an existing installation
