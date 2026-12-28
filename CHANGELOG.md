@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+### Added
+- Releases get a zip file with product name and version, including all dependencies, so servers need no Composer.
+
+### Removed
+- The NetBeans project folder `nbproject`.
+
 ## 1.0.0 (2026-12-28)
 First version with a version number.
 
