@@ -8,8 +8,11 @@ Currently all meetings 1 year back and one year in the future are processed.
 Currently there is no config to change this
 
 ## How to install
-- git clone https://github.com/a-schild/churchtools-groupmeetings.git
-- run composer install --no-dev
+- Either download churchtools-groupmeetings-(version).zip from the
+  [releases page](https://github.com/a-schild/churchtools-groupmeetings/releases) and unpack it.
+  From the version after 1.0.0 on, it contains all dependencies and Composer is not needed.
+- Or use git clone https://github.com/a-schild/churchtools-groupmeetings.git
+  and run composer install --no-dev
 - copy the src/config.sample to src/config.php and put in your values
 - chown www-data:www-data * -R
 
@@ -35,3 +38,7 @@ The page and the ics feed need no login. Group names and meeting times are visib
 
 ## Changes
 See [CHANGELOG.md](CHANGELOG.md), including the notes for upgrading an existing installation.
+
+## Making a release
+Publish a GitHub release with a tag like v1.1.0. The "Release zip" workflow then runs the tests
+and attaches churchtools-groupmeetings-1.1.0.zip, including the dependencies.

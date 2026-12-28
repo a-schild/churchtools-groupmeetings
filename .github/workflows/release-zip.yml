@@ -1,0 +1,51 @@
+name: Release zip
+
+# Builds churchtools-groupmeetings-<version>.zip including the Composer dependencies.
+# Pull requests only build and test it, releases also get it attached.
+on:
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build the zip for, for example v1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # attach the zip to the release
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || '' }}
+          persist-credentials: false
+
+      - name: Build folder with dependencies
+        run: |
+          VERSION="${TAG#v}"
+          NAME="churchtools-groupmeetings-${VERSION:-dev}"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          mkdir build
+          git archive --prefix="$NAME/" HEAD -- . ':!.github' | tar -x -C build
+          composer install --working-dir="build/$NAME" --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Run tests in the release folder
+        run: php "build/$NAME/tests/run.php"
+
+      - name: Create zip
+        working-directory: build
+        run: zip -qr "$NAME.zip" "$NAME"
+
+      - name: Attach zip to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "build/$NAME.zip" --clobber --repo "$GITHUB_REPOSITORY"
