@@ -11,7 +11,7 @@
 First version with a version number.
 
 ### Upgrading an existing installation
-- Run `composer install --no-dev`.
+- Use `churchtools-groupmeetings-1.0.0.zip`, which includes all dependencies, and copy your `config.php` into its `src` folder. With a git checkout, run `composer install --no-dev` instead.
 - Make sure the web server user can write to the new `cache` folder next to `src`, or set `cacheDir` in `config.php`.
 - Only make the `src` folder reachable from the web, not `vendor`, `cache` or `.git`.
 - Check that `serverURL` in `config.php` starts with `https://`.
